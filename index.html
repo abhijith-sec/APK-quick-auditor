@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APK Quick Auditor</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9eef6;--card:#fff;--ink:#14213d;--mute:#56627a;--blue:#2447d5;--high:#c4244a;--medium:#b86200;--low:#1d7a6c;--info:#66708a}
+@media(prefers-color-scheme:dark){:root{--bg:#101a30;--card:#1a2744;--ink:#eef2fb;--mute:#aab5cf;--blue:#8aa2ff;--high:#ff7590;--medium:#ffb257;--low:#5fd0be;--info:#aab5cf}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Public Sans",sans-serif}
+main{max-width:760px;margin:auto;padding:48px 20px}
+h1{font:800 clamp(2.2rem,8vw,3.8rem)/1 "Bricolage Grotesque",sans-serif;margin:0 0 12px}
+p{color:var(--mute)}
+#drop{display:block;border:2px dashed var(--blue);border-radius:16px;background:var(--card);padding:44px 20px;text-align:center;cursor:pointer;font-weight:600}
+#drop.over,#drop:focus-within{outline:3px solid var(--blue);outline-offset:3px}
+input{position:absolute;opacity:0;width:1px}
+#counts{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+button{font:inherit;font-weight:600;background:var(--card);color:var(--c);border:2px solid var(--c);border-radius:99px;padding:4px 16px;cursor:pointer}
+button[aria-pressed=false]{opacity:.4}
+article{background:var(--card);border-left:8px solid var(--c);border-radius:4px 12px 12px 4px;padding:14px 18px;margin:10px 0;overflow-wrap:anywhere}
+h3{margin:0;font-size:1.05rem}
+article p{margin:4px 0}
+.high{--c:var(--high)}.medium{--c:var(--medium)}.low{--c:var(--low)}.info{--c:var(--info)}
+</style>
+</head>
+<body>
+<main>
+<h1>APK Quick Auditor</h1>
+<p>Find risky settings and hardcoded secrets in an Android app. The file is checked on this computer and deleted afterwards.</p>
+<label id="drop">Drop an APK here, or click to choose one<input type="file" accept=".apk"></label>
+<p id="status" role="status"></p>
+<div id="counts"></div>
+<div id="results"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const drop = $("#drop"), input = $("input");
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+async function scan(file) {
+  if (!file) return;
+  $("#counts").replaceChildren();
+  $("#results").replaceChildren();
+  $("#status").textContent = "Auditing " + file.name + "…";
+  const body = new FormData();
+  body.append("apk", file);
+  try {
+    const res = await fetch("/api/audit", { method: "POST", body });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    show(data);
+  } catch (e) {
+    $("#status").textContent = e.message;
+  }
+  input.value = "";
+}
+function show(r) {
+  $("#status").textContent = `${r.package}, version ${r.version || "unknown"}, target SDK ${r.target_sdk || "unknown"}. ${r.findings.length} findings.`;
+  for (const [level, n] of Object.entries(r.summary)) {
+    const b = el("button", `${n} ${level}`, level);
+    b.setAttribute("aria-pressed", "true");
+    b.onclick = () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      b.setAttribute("aria-pressed", on);
+      document.querySelectorAll("article." + level).forEach(a => a.hidden = !on);
+    };
+    $("#counts").append(b);
+  }
+  for (const f of r.findings) {
+    const a = el("article", "", f.severity);
+    a.append(el("h3", f.title), el("p", f.detail), el("p", `Fix: ${f.fix} (OWASP ${f.owasp}, ${f.severity})`));
+    $("#results").append(a);
+  }
+}
+input.onchange = () => scan(input.files[0]);
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); scan(e.dataTransfer.files[0]); };
+</script>
+</body>
+</html>
